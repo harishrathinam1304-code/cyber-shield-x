@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>CyberShield X | Security Center</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+
+    <form method="POST"
+          action="{{ url_for('logout') }}"
+          style="position:fixed;top:20px;right:30px;z-index:100;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit">Logout</button>
+    </form>
+
+    <aside class="sidebar">
+        <h2>🛡 CyberShield X</h2>
+        <p>SECURITY CENTER</p>
+
+        <nav>
+            <a href="#dashboard">Dashboard</a>
+            <a href="#modules">Security Modules</a>
+            <a href="#scanner">Vulnerability Scanner</a>
+            <a href="#fileMonitor">File Integrity</a>
+            <a href="#logMonitor">Log Monitoring</a>
+            <a href="#websiteMonitor">Website Integrity</a>
+            <a href="#analytics">Security Analytics</a>
+            <a href="#history">Scan History</a>
+        </nav>
+
+        <div class="side-bottom">
+            Advanced Security Platform
+        </div>
+    </aside>
+
+    <main class="main" id="dashboard">
+
+        <header>
+            <div>
+                <h1>Security Dashboard</h1>
+                <p>Welcome to CyberShield X monitoring center.</p>
+            </div>
+
+            <span class="online" id="onlineStatus">
+                ● CHECKING SYSTEM
+            </span>
+        </header>
+
+        <section class="stats">
+            <div class="card">
+                <h3>Total Scans</h3>
+                <h2 id="totalScans">0</h2>
+                <span>Assessments performed</span>
+            </div>
+
+            <div class="card">
+                <h3>Total Findings</h3>
+                <h2 id="totalFindings">0</h2>
+                <span>Security observations</span>
+            </div>
+
+            <div class="card">
+                <h3>High Severity</h3>
+                <h2 id="highCount">0</h2>
+                <span>Requires attention</span>
+            </div>
+
+            <div class="card">
+                <h3>Medium Severity</h3>
+                <h2 id="mediumCount">0</h2>
+                <span>Review recommended</span>
+            </div>
+        </section>
+
+        <h2 id="modules">Security Modules</h2>
+
+        <section class="modules">
+            <div class="module">
+                <h3>🔍 Vulnerability Scanner</h3>
+                <p>Identify website security configuration weaknesses.</p>
+                <span>ACTIVE MODULE</span>
+            </div>
+
+            <div class="module">
+                <h3>📊 Log Monitoring</h3>
+                <p>Monitor system events and suspicious activity.</p>
+                <span>MONITORING MODULE</span>
+            </div>
+
+            <div class="module">
+                <h3>📁 File Integrity</h3>
+                <p>Detect new, modified and deleted files.</p>
+                <span>INTEGRITY MODULE</span>
+            </div>
+
+            <div class="module">
+                <h3>🌐 Website Integrity</h3>
+                <p>Detect website content changes.</p>
+                <span>WEBSITE MODULE</span>
+            </div>
+        </section>
+
+        <!-- VULNERABILITY SCANNER -->
+
+        <section class="scanner" id="scanner">
+            <h2>🔍 Website Vulnerability Scanner</h2>
+            <p>Check a website's HTTP security configuration.</p>
+
+            <form id="scanForm">
+                <input
+                    type="text"
+                    id="target"
+                    placeholder="https://example.com"
+                    required
+                    maxlength="2048"
+                >
+
+                <button type="submit" id="scanButton">
+                    Start Scan
+                </button>
+            </form>
+
+            <p class="scan-note">
+                Only scan websites you own or have permission to assess.
+            </p>
+
+            <div id="scanMessage" class="scan-message" aria-live="polite">
+                Enter a website address to begin.
+            </div>
+
+            <div id="scanResults" class="scan-results" hidden>
+                <h3>Scan Results</h3>
+
+                <div class="result-summary">
+                    <div class="result-box">
+                        <span>HTTP Status</span>
+                        <strong id="httpStatus">-</strong>
+                    </div>
+
+                    <div class="result-box">
+                        <span>Total Findings</span>
+                        <strong id="resultTotal">0</strong>
+                    </div>
+
+                    <div class="result-box">
+                        <span>High Severity</span>
+                        <strong id="resultHigh">0</strong>
+                    </div>
+
+                    <div class="result-box">
+                        <span>Medium Severity</span>
+                        <strong id="resultMedium">0</strong>
+                    </div>
+
+                    <div class="result-box">
+                        <span>Low Severity</span>
+                        <strong id="resultLow">0</strong>
+                    </div>
+                </div>
+
+                <p class="final-url">
+                    Scanned URL:
+                    <span id="finalUrl"></span>
+                </p>
+
+                <div id="findingsList"></div>
+            </div>
+        </section>
+
+        <!-- FILE INTEGRITY MONITOR -->
+
+        <section class="scanner" id="fileMonitor">
+            <h2>📁 File Integrity Monitor</h2>
+            <p>
+                Check a directory for new, modified or deleted files.
+                The first scan creates a baseline.
+            </p>
+
+            <form id="fileForm">
+                <input
+                    type="text"
+                    id="directory"
+                    placeholder="/home/kali/test_files"
+                    required
+                >
+
+                <button type="submit" id="fileButton">
+                    Scan Directory
+                </button>
+            </form>
+
+            <div id="fileMessage" class="scan-message" aria-live="polite">
+                Enter a directory path to begin.
+            </div>
+
+            <div id="fileResults" class="scan-results" hidden>
+                <h3>File Integrity Results</h3>
+                <div id="fileResultsContent"></div>
+            </div>
+        </section>
+
+        <!-- LOG MONITOR -->
+
+        <section class="scanner" id="logMonitor">
+            <h2>📊 Log Monitoring</h2>
+            <p>
+                Inspect a log file for failed logins, warnings,
+                critical errors and suspicious activity.
+            </p>
+
+            <form id="logForm">
+                <input
+                    type="text"
+                    id="logPath"
+                    placeholder="/tmp/cybershield-test.log"
+                    required
+                >
+
+                <button type="submit" id="logButton">
+                    Scan Log File
+                </button>
+            </form>
+
+            <div id="logMessage" class="scan-message" aria-live="polite">
+                Enter a log file path to begin.
+            </div>
+
+            <div id="logResults" class="scan-results" hidden>
+                <h3>Log Monitoring Results</h3>
+                <div id="logResultsContent"></div>
+            </div>
+        </section>
+
+        <!-- WEBSITE INTEGRITY MONITOR -->
+
+        <section class="scanner" id="websiteMonitor">
+            <h2>🌐 Website Integrity Monitor</h2>
+            <p>
+                Create a website baseline and detect content changes
+                during later scans.
+            </p>
+
+            <form id="websiteForm">
+                <input
+                    type="text"
+                    id="websiteTarget"
+                    placeholder="https://example.com"
+                    required
+                    maxlength="2048"
+                >
+
+                <button type="submit" id="websiteButton">
+                    Monitor Website
+                </button>
+            </form>
+
+            <p class="scan-note">
+                Only monitor websites you own or have permission to check.
+            </p>
+
+            <div id="websiteMessage" class="scan-message" aria-live="polite">
+                Enter a website URL to begin.
+            </div>
+
+            <div id="websiteResults" class="scan-results" hidden>
+                <h3>Website Integrity Results</h3>
+                <div id="websiteResultsContent"></div>
+            </div>
+        </section>
+
+        <!-- SECURITY ANALYTICS -->
+
+        <section class="activity" id="analytics">
+            <h2>📊 Security Analytics</h2>
+            <p>Distribution of detected security findings.</p>
+
+            <div class="analytics-container">
+                <div class="analytics-item">
+                    <div class="analytics-label">
+                        <span>HIGH</span>
+                        <strong id="analyticsHigh">0</strong>
+                    </div>
+                    <div class="progress">
+                        <div id="highBar" class="progress-fill high-bar"></div>
+                    </div>
+                </div>
+
+                <div class="analytics-item">
+                    <div class="analytics-label">
+                        <span>MEDIUM</span>
+                        <strong id="analyticsMedium">0</strong>
+                    </div>
+                    <div class="progress">
+                        <div id="mediumBar" class="progress-fill medium-bar"></div>
+                    </div>
+                </div>
+
+                <div class="analytics-item">
+                    <div class="analytics-label">
+                        <span>LOW</span>
+                        <strong id="analyticsLow">0</strong>
+                    </div>
+                    <div class="progress">
+                        <div id="lowBar" class="progress-fill low-bar"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- SCAN HISTORY -->
+
+        <section class="activity" id="history">
+            <h2>🕒 Recent Scan History</h2>
+            <p>Previously performed security assessments.</p>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Target</th>
+                            <th>Scan Type</th>
+                            <th>Findings</th>
+                            <th>Date</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="historyTable">
+                        <tr>
+                            <td colspan="5">Loading scan history...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- PLATFORM STATUS -->
+
+        <section class="activity">
+            <h2>System Information</h2>
+            <p id="platformInfo">Connecting to backend...</p>
+            <p id="lastUpdated">Dashboard data not yet loaded.</p>
+        </section>
+
+        <footer>
+            <p>CyberShield X | Security Assessment Platform</p>
+            <p>Authorized security testing only.</p>
+        </footer>
+
+    </main>
+
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+
+</body>
+</html>
