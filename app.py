@@ -1,4 +1,3 @@
-
 import os
 import json
 import secrets
@@ -135,21 +134,29 @@ def protect_application():
 
 
 # =====================================
-# LOGIN WITH DIAGNOSTIC LOGGING
+# LOGIN WITH IMPROVED DIAGNOSTICS
 # =====================================
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
 
+    diagnostic_stage = "starting login"
+
     try:
+
+        diagnostic_stage = "checking existing session"
 
         if session.get("authenticated") is True:
             return redirect(url_for("dashboard"))
+
+        diagnostic_stage = "checking CSRF token"
 
         if "csrf_token" not in session:
             session["csrf_token"] = secrets.token_urlsafe(32)
 
         if request.method == "POST":
+
+            diagnostic_stage = "validating submitted CSRF token"
 
             if not valid_csrf_token(
                 request.form.get("csrf_token")
@@ -159,7 +166,11 @@ def login():
                     error="Invalid login request. Refresh and try again."
                 ), 400
 
+            diagnostic_stage = "reading client IP"
+
             client_ip = request.remote_addr or "unknown"
+
+            diagnostic_stage = "checking login attempt count"
 
             attempts = get_login_attempt_count(
                 client_ip,
@@ -172,16 +183,22 @@ def login():
                     error="Too many attempts. Please wait five minutes."
                 ), 429
 
+            diagnostic_stage = "reading submitted credentials"
+
             username = request.form.get(
                 "username", ""
             ).strip()
 
             password = request.form.get("password", "")
 
+            diagnostic_stage = "verifying password hash"
+
             password_valid = check_password_hash(
                 demo_password_hash,
                 password
             )
+
+            diagnostic_stage = "verifying username"
 
             username_valid = secrets.compare_digest(
                 username,
@@ -190,7 +207,11 @@ def login():
 
             if username_valid and password_valid:
 
+                diagnostic_stage = "clearing previous login failures"
+
                 clear_login_failures(client_ip)
+
+                diagnostic_stage = "creating authenticated session"
 
                 session.clear()
                 session["authenticated"] = True
@@ -199,6 +220,8 @@ def login():
                 session.permanent = True
 
                 return redirect(url_for("dashboard"))
+
+            diagnostic_stage = "recording failed login attempt"
 
             record_login_failure(
                 client_ip,
@@ -210,11 +233,21 @@ def login():
                 error="Incorrect username or password."
             ), 401
 
+        diagnostic_stage = "rendering login page"
+
         return render_template("login.html")
 
-    except Exception:
+    except Exception as exc:
+
+        app.logger.error(
+            "CYBERSHIELD_LOGIN_DIAGNOSTIC: "
+            "Stage=%s | ErrorType=%s",
+            diagnostic_stage,
+            type(exc).__name__
+        )
+
         app.logger.exception(
-            "CYBERSHIELD_LOGIN_DIAGNOSTIC: Login request failed"
+            "CYBERSHIELD_LOGIN_TRACEBACK"
         )
 
         return render_template(
@@ -513,6 +546,13 @@ if __name__ == "__main__":
     print("Login: http://127.0.0.1:5000/login")
     print("===================================")
 
+    app.run(
+        host="0.0.0.0",
+        port=5000,
+        debug=False
+    )
+
+if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
         port=5000,
