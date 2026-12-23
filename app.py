@@ -41,7 +41,7 @@ demo_password_hash = os.getenv("DEMO_PASSWORD_HASH")
 
 if not secret_key or not demo_username or not demo_password_hash:
     raise RuntimeError(
-        "Missing required login configuration in .env"
+        "Missing required login configuration."
     )
 
 app.config.update(
@@ -55,8 +55,6 @@ app.config.update(
     MAX_CONTENT_LENGTH=1024 * 1024
 )
 
-# Initialize database when the application is imported.
-# This is important for production WSGI servers such as Gunicorn.
 init_db()
 
 
@@ -105,7 +103,6 @@ def inject_csrf_token():
 def protect_application():
 
     endpoint = request.endpoint
-
     public_endpoints = {"login", "health", "static"}
 
     if endpoint in public_endpoints:
@@ -138,77 +135,92 @@ def protect_application():
 
 
 # =====================================
-# LOGIN
+# LOGIN WITH DIAGNOSTIC LOGGING
 # =====================================
 
 @app.route("/login", methods=["GET", "POST"])
 def login():
 
-    if session.get("authenticated") is True:
-        return redirect(url_for("dashboard"))
+    try:
 
-    if "csrf_token" not in session:
-        session["csrf_token"] = secrets.token_urlsafe(32)
-
-    if request.method == "POST":
-
-        if not valid_csrf_token(request.form.get("csrf_token")):
-            return render_template(
-                "login.html",
-                error="Invalid login request. Refresh and try again."
-            ), 400
-
-        # Do not trust forwarded headers for client IP.
-        # Only use the direct connection address here.
-        client_ip = request.remote_addr or "unknown"
-
-        attempts = get_login_attempt_count(
-            client_ip,
-            window_seconds=300
-        )
-
-        if attempts >= 5:
-            return render_template(
-                "login.html",
-                error="Too many attempts. Please wait five minutes."
-            ), 429
-
-        username = request.form.get("username", "").strip()
-        password = request.form.get("password", "")
-
-        password_valid = check_password_hash(
-            demo_password_hash,
-            password
-        )
-
-        username_valid = secrets.compare_digest(
-            username,
-            demo_username
-        )
-
-        if username_valid and password_valid:
-
-            clear_login_failures(client_ip)
-
-            session.clear()
-            session["authenticated"] = True
-            session["username"] = demo_username
-            session["csrf_token"] = secrets.token_urlsafe(32)
-            session.permanent = True
-
+        if session.get("authenticated") is True:
             return redirect(url_for("dashboard"))
 
-        record_login_failure(
-            client_ip,
-            window_seconds=300
+        if "csrf_token" not in session:
+            session["csrf_token"] = secrets.token_urlsafe(32)
+
+        if request.method == "POST":
+
+            if not valid_csrf_token(
+                request.form.get("csrf_token")
+            ):
+                return render_template(
+                    "login.html",
+                    error="Invalid login request. Refresh and try again."
+                ), 400
+
+            client_ip = request.remote_addr or "unknown"
+
+            attempts = get_login_attempt_count(
+                client_ip,
+                window_seconds=300
+            )
+
+            if attempts >= 5:
+                return render_template(
+                    "login.html",
+                    error="Too many attempts. Please wait five minutes."
+                ), 429
+
+            username = request.form.get(
+                "username", ""
+            ).strip()
+
+            password = request.form.get("password", "")
+
+            password_valid = check_password_hash(
+                demo_password_hash,
+                password
+            )
+
+            username_valid = secrets.compare_digest(
+                username,
+                demo_username
+            )
+
+            if username_valid and password_valid:
+
+                clear_login_failures(client_ip)
+
+                session.clear()
+                session["authenticated"] = True
+                session["username"] = demo_username
+                session["csrf_token"] = secrets.token_urlsafe(32)
+                session.permanent = True
+
+                return redirect(url_for("dashboard"))
+
+            record_login_failure(
+                client_ip,
+                window_seconds=300
+            )
+
+            return render_template(
+                "login.html",
+                error="Incorrect username or password."
+            ), 401
+
+        return render_template("login.html")
+
+    except Exception:
+        app.logger.exception(
+            "CYBERSHIELD_LOGIN_DIAGNOSTIC: Login request failed"
         )
 
         return render_template(
             "login.html",
-            error="Incorrect username or password."
-        ), 401
-
-    return render_template("login.html")
+            error="A server error occurred. Please try again later."
+        ), 500
 
 
 # =====================================
