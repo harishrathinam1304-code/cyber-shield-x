@@ -23,13 +23,7 @@ async function postJSON(url, payload) {
     });
 
     const data = await response.json();
-
-    if (response.status === 401) {
-        window.location.href = "/login";
-        throw new Error("Session expired. Please log in again.");
-    }
-
-    if (!response.ok) {
+if (!response.ok) {
         throw new Error(data.error || "Request failed");
     }
 
@@ -218,13 +212,7 @@ function displayGenericResults(containerId, data) {
 async function loadStatus() {
     try {
         const response = await fetch("/api/status");
-
-        if (response.status === 401) {
-            window.location.href = "/login";
-            return;
-        }
-
-        if (!response.ok) {
+if (!response.ok) {
             throw new Error("Backend unavailable");
         }
 
@@ -258,13 +246,7 @@ async function loadStatus() {
 async function loadDashboard() {
     try {
         const response = await fetch("/api/dashboard");
-
-        if (response.status === 401) {
-            window.location.href = "/login";
-            return;
-        }
-
-        if (!response.ok) {
+if (!response.ok) {
             throw new Error("Unable to load dashboard");
         }
 
@@ -343,7 +325,7 @@ function updateHistory(scans) {
         const cell = document.createElement("td");
 
         cell.colSpan = 5;
-        cell.textContent = "No scan history available.";
+        cell.textContent = "Detailed scan history is private on this public dashboard.";
 
         row.appendChild(cell);
         table.appendChild(row);

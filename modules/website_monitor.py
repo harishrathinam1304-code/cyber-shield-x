@@ -51,7 +51,7 @@ def save_baselines(baselines):
             os.remove(temp_path)
 
 
-def scan_website_integrity(url):
+def scan_website_integrity(url, baseline_id=None):
     url = url.strip() if isinstance(url, str) else ""
 
     if not url:
@@ -86,7 +86,13 @@ def scan_website_integrity(url):
 
     status_code = response["status_code"]
     baselines = load_baselines()
-    previous = baselines.get(url)
+    owner_key = (
+        hashlib.sha256(str(baseline_id).encode("utf-8")).hexdigest()
+        if baseline_id
+        else "legacy"
+    )
+    baseline_key = f"{owner_key}:{url}"
+    previous = baselines.get(baseline_key)
 
     findings = []
 
@@ -134,7 +140,7 @@ def scan_website_integrity(url):
                 f"{previous.get('status_code')} to {status_code}"
             )
 
-    baselines[url] = {
+    baselines[baseline_key] = {
         "content_hash": content_hash,
         "status_code": status_code,
         "updated_at": datetime.now().isoformat()

@@ -1,23 +1,18 @@
 import os
+import ipaddress
 import json
 import secrets
 
 from datetime import timedelta
-from flask import (
-    Flask, render_template, jsonify, request,
-    redirect, url_for, session
-)
+from flask import Flask, render_template, jsonify, request, session
 from dotenv import load_dotenv
-from werkzeug.security import check_password_hash
 
 from database.db import (
     init_db,
     add_scan_result,
     get_events,
     get_scan_results,
-    get_login_attempt_count,
-    record_login_failure,
-    clear_login_failures
+    consume_scan_request
 )
 
 from modules.vulnerability_scanner import scan_website
@@ -34,14 +29,15 @@ load_dotenv()
 
 app = Flask(__name__)
 
-secret_key = os.getenv("SECRET_KEY")
-demo_username = os.getenv("DEMO_USERNAME")
-demo_password_hash = os.getenv("DEMO_PASSWORD_HASH")
+# Enable only when requests arrive through Render public Cloudflare ingress.
+TRUST_CF_CONNECTING_IP = os.getenv(
+    "TRUST_CF_CONNECTING_IP", "false"
+).lower() == "true"
 
-if not secret_key or not demo_username or not demo_password_hash:
-    raise RuntimeError(
-        "Missing required login configuration."
-    )
+secret_key = os.getenv("SECRET_KEY")
+
+if not secret_key:
+    raise RuntimeError("Missing required SECRET_KEY configuration.")
 
 app.config.update(
     SECRET_KEY=secret_key,
@@ -55,6 +51,24 @@ app.config.update(
 )
 
 init_db()
+
+
+def get_client_ip():
+    """Return the client IP, trusting Cloudflare only when explicitly enabled."""
+    if TRUST_CF_CONNECTING_IP:
+        candidate = request.headers.get(
+            "CF-Connecting-IP", ""
+        ).strip()
+
+        try:
+            return str(ipaddress.ip_address(candidate))
+        except ValueError:
+            if candidate:
+                app.logger.warning(
+                    "Invalid CF-Connecting-IP header; using remote address."
+                )
+
+    return request.remote_addr or "unknown"
 
 
 # =====================================
@@ -95,28 +109,11 @@ def inject_csrf_token():
 
 
 # =====================================
-# AUTHENTICATION PROTECTION
+# PUBLIC ACCESS, CSRF AND SCAN RATE LIMITS
 # =====================================
 
 @app.before_request
 def protect_application():
-
-    endpoint = request.endpoint
-    public_endpoints = {"login", "health", "static"}
-
-    if endpoint in public_endpoints:
-        return None
-
-    authenticated = session.get("authenticated") is True
-
-    if not authenticated:
-
-        if request.path.startswith("/api/"):
-            return jsonify({
-                "error": "Authentication required. Please log in."
-            }), 401
-
-        return redirect(url_for("login"))
 
     if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
 
@@ -130,142 +127,37 @@ def protect_application():
                 "error": "Invalid or missing CSRF token."
             }), 400
 
+    scan_endpoints = {
+        "run_scan",
+        "file_scan",
+        "log_scan",
+        "website_monitor",
+    }
+
+    if request.method == "POST" and request.endpoint in scan_endpoints:
+        client_ip = get_client_ip()
+
+        try:
+            allowed = consume_scan_request(
+                client_ip,
+                limit=5,
+                window_seconds=300
+            )
+        except Exception:
+            app.logger.exception("Scan rate-limit check failed")
+            return jsonify({
+                "error": "Scan service temporarily unavailable."
+            }), 503
+
+        if not allowed:
+            response = jsonify({
+                "error": "Scan limit reached. Please wait five minutes."
+            })
+            response.status_code = 429
+            response.headers["Retry-After"] = "300"
+            return response
+
     return None
-
-
-# =====================================
-# LOGIN WITH IMPROVED DIAGNOSTICS
-# =====================================
-
-@app.route("/login", methods=["GET", "POST"])
-def login():
-
-    diagnostic_stage = "starting login"
-
-    try:
-
-        diagnostic_stage = "checking existing session"
-
-        if session.get("authenticated") is True:
-            return redirect(url_for("dashboard"))
-
-        diagnostic_stage = "checking CSRF token"
-
-        if "csrf_token" not in session:
-            session["csrf_token"] = secrets.token_urlsafe(32)
-
-        if request.method == "POST":
-
-            diagnostic_stage = "validating submitted CSRF token"
-
-            if not valid_csrf_token(
-                request.form.get("csrf_token")
-            ):
-                return render_template(
-                    "login.html",
-                    error="Invalid login request. Refresh and try again."
-                ), 400
-
-            diagnostic_stage = "reading client IP"
-
-            client_ip = request.remote_addr or "unknown"
-
-            diagnostic_stage = "checking login attempt count"
-
-            attempts = get_login_attempt_count(
-                client_ip,
-                window_seconds=300
-            )
-
-            if attempts >= 5:
-                return render_template(
-                    "login.html",
-                    error="Too many attempts. Please wait five minutes."
-                ), 429
-
-            diagnostic_stage = "reading submitted credentials"
-
-            username = request.form.get(
-                "username", ""
-            ).strip()
-
-            password = request.form.get("password", "")
-
-            diagnostic_stage = "verifying password hash"
-
-            password_valid = check_password_hash(
-                demo_password_hash,
-                password
-            )
-
-            diagnostic_stage = "verifying username"
-
-            username_valid = secrets.compare_digest(
-                username,
-                demo_username
-            )
-
-            if username_valid and password_valid:
-
-                diagnostic_stage = "clearing previous login failures"
-
-                clear_login_failures(client_ip)
-
-                diagnostic_stage = "creating authenticated session"
-
-                session.clear()
-                session["authenticated"] = True
-                session["username"] = demo_username
-                session["csrf_token"] = secrets.token_urlsafe(32)
-                session.permanent = True
-
-                return redirect(url_for("dashboard"))
-
-            diagnostic_stage = "recording failed login attempt"
-
-            record_login_failure(
-                client_ip,
-                window_seconds=300
-            )
-
-            return render_template(
-                "login.html",
-                error="Incorrect username or password."
-            ), 401
-
-        diagnostic_stage = "rendering login page"
-
-        return render_template("login.html")
-
-    except Exception as exc:
-
-        app.logger.error(
-            "CYBERSHIELD_LOGIN_DIAGNOSTIC: "
-            "Stage=%s | ErrorType=%s",
-            diagnostic_stage,
-            type(exc).__name__
-        )
-
-        app.logger.exception(
-            "CYBERSHIELD_LOGIN_TRACEBACK"
-        )
-
-        return render_template(
-            "login.html",
-            error="A server error occurred. Please try again later."
-        ), 500
-
-
-# =====================================
-# LOGOUT
-# =====================================
-
-@app.route("/logout", methods=["POST"])
-def logout():
-
-    session.clear()
-
-    return redirect(url_for("login"))
 
 
 # =====================================
@@ -442,7 +334,16 @@ def website_monitor():
             "error": "Website URL is too long"
         }), 400
 
-    result = scan_website_integrity(target)
+    baseline_id = session.get("website_monitor_id")
+
+    if not baseline_id:
+        baseline_id = secrets.token_urlsafe(32)
+        session["website_monitor_id"] = baseline_id
+
+    result = scan_website_integrity(
+        target,
+        baseline_id=baseline_id
+    )
 
     if "error" in result:
         return jsonify(result), 400
@@ -475,7 +376,6 @@ def dashboard_stats():
     }
 
     total_findings = 0
-    recent_scans = []
 
     for scan in scans:
 
@@ -501,20 +401,11 @@ def dashboard_stats():
             if severity in severity_counts:
                 severity_counts[severity] += 1
 
-        if len(recent_scans) < 10:
-            recent_scans.append({
-                "id": scan["id"],
-                "target": scan["target"],
-                "scan_type": scan["scan_type"],
-                "created_at": scan["created_at"],
-                "total_findings": len(findings)
-            })
-
     return jsonify({
         "total_scans": len(scans),
         "total_findings": total_findings,
         "severity_counts": severity_counts,
-        "recent_scans": recent_scans
+        "recent_scans": []
     })
 
 
@@ -529,7 +420,7 @@ def security_events():
 
     return jsonify({
         "total": len(events),
-        "events": events
+        "events": []
     })
 
 
@@ -542,17 +433,10 @@ if __name__ == "__main__":
     print("===================================")
     print(" CYBERSHIELD X SECURITY PLATFORM")
     print("===================================")
-    print("Dashboard: http://127.0.0.1:5000")
-    print("Login: http://127.0.0.1:5000/login")
+    print("Public Dashboard: http://127.0.0.1:5000")
+    print("Scan limit: 5 requests per IP / 5 minutes")
     print("===================================")
 
-    app.run(
-        host="0.0.0.0",
-        port=5000,
-        debug=False
-    )
-
-if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
         port=5000,

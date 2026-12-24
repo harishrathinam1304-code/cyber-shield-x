@@ -63,6 +63,19 @@ def init_db():
             ON login_attempts (client_ip, attempted_at)
         """)
 
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS api_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                client_ip TEXT NOT NULL,
+                requested_at REAL NOT NULL
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_api_requests_ip_time
+            ON api_requests (client_ip, requested_at)
+        """)
+
         connection.commit()
 
     finally:
@@ -220,6 +233,52 @@ def get_scan_results(limit=None):
             ).fetchall()
 
         return [dict(result) for result in results]
+
+    finally:
+        connection.close()
+
+
+
+def consume_scan_request(client_ip, limit=5, window_seconds=300):
+    now = time.time()
+    cutoff = now - window_seconds
+    connection = get_connection()
+
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+
+        connection.execute(
+            "DELETE FROM api_requests WHERE requested_at < ?",
+            (cutoff,)
+        )
+
+        result = connection.execute(
+            """
+            SELECT COUNT(*) AS total
+            FROM api_requests
+            WHERE client_ip = ? AND requested_at >= ?
+            """,
+            (client_ip, cutoff)
+        ).fetchone()
+
+        if result["total"] >= limit:
+            connection.commit()
+            return False
+
+        connection.execute(
+            """
+            INSERT INTO api_requests (client_ip, requested_at)
+            VALUES (?, ?)
+            """,
+            (client_ip, now)
+        )
+
+        connection.commit()
+        return True
+
+    except Exception:
+        connection.rollback()
+        raise
 
     finally:
         connection.close()
