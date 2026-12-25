@@ -4,7 +4,7 @@ import json
 import secrets
 
 from datetime import timedelta
-from flask import Flask, render_template, jsonify, request, session
+from flask import Flask, render_template, jsonify, request, session, send_from_directory
 from dotenv import load_dotenv
 
 from database.db import (
@@ -163,6 +163,17 @@ def protect_application():
 # =====================================
 # DASHBOARD
 # =====================================
+
+@app.route("/service-worker.js")
+def service_worker():
+    response = send_from_directory(
+        os.path.join(BASE_DIR, "static"),
+        "service-worker.js",
+        mimetype="application/javascript"
+    )
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
 
 @app.route("/")
 def dashboard():
