@@ -468,51 +468,166 @@ function displayResults(data) {
 
 
 // ========================================
-// FILE INTEGRITY MONITOR
+// FILE INTEGRITY MONITOR - LOCAL SHA-256
 // ========================================
 
 const fileForm = document.getElementById("fileForm");
+const fileInput = document.getElementById("fileInput");
+const fileButton = document.getElementById("fileButton");
+const resetFileBaseline = document.getElementById("resetFileBaseline");
+
+function fileBaselineKey(file) {
+    return "cybershield_file_baseline_" + file.name;
+}
+
+function formatFileSize(bytes) {
+    if (bytes < 1024) return bytes + " Bytes";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(2) + " KB";
+    return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+}
+
+function addFileResult(parent, label, value) {
+    const paragraph = document.createElement("p");
+    const strong = document.createElement("strong");
+    const span = document.createElement("span");
+
+    strong.textContent = label + ": ";
+    span.textContent = value;
+
+    paragraph.append(strong, span);
+    paragraph.style.overflowWrap = "anywhere";
+    parent.appendChild(paragraph);
+}
 
 fileForm.addEventListener("submit", async function(event) {
     event.preventDefault();
 
-    const directory =
-        document.getElementById("directory").value.trim();
+    const file = fileInput.files[0];
 
-    const button = document.getElementById("fileButton");
+    if (!file) {
+        setMessage("fileMessage", "Please select a file first.");
+        return;
+    }
 
-    button.disabled = true;
-    button.textContent = "Scanning...";
+    if (!window.crypto || !window.crypto.subtle) {
+        setMessage(
+            "fileMessage",
+            "Secure SHA-256 scanning requires HTTPS or localhost."
+        );
+        return;
+    }
 
-    setMessage("fileMessage", "Scanning directory. Please wait...");
+    fileButton.disabled = true;
+    fileButton.textContent = "Scanning...";
+
+    resetFileBaseline.disabled = true;
+
+    setMessage("fileMessage", "Calculating SHA-256 hash...");
 
     document.getElementById("fileResults").hidden = true;
 
     try {
-        const data = await postJSON("/api/file-scan", {
-            directory: directory
-        });
+        const buffer = await file.arrayBuffer();
+        const digest = await crypto.subtle.digest("SHA-256", buffer);
 
-        displayGenericResults("fileResultsContent", data);
+        const hash = Array.from(new Uint8Array(digest))
+            .map(byte => byte.toString(16).padStart(2, "0"))
+            .join("");
+
+        const key = fileBaselineKey(file);
+        const saved = localStorage.getItem(key);
+
+        let status;
+        let details;
+
+        if (!saved) {
+            localStorage.setItem(key, JSON.stringify({
+                hash: hash,
+                size: file.size,
+                createdAt: new Date().toISOString()
+            }));
+
+            status = "BASELINE CREATED";
+            details = "First scan completed. Future scans will detect changes.";
+        } else {
+            const baseline = JSON.parse(saved);
+
+            if (baseline.hash === hash) {
+                status = "FILE UNCHANGED";
+                details = "SHA-256 matches the saved baseline.";
+            } else {
+                status = "FILE MODIFIED";
+                details = "The current SHA-256 differs from the saved baseline.";
+            }
+        }
+
+        const container = document.getElementById("fileResultsContent");
+        container.replaceChildren();
+
+        addTextElement(container, "h3", status);
+        addFileResult(container, "File name", file.name);
+        addFileResult(container, "File size", formatFileSize(file.size));
+        addFileResult(container, "SHA-256", hash);
+        addFileResult(container, "Integrity status", status);
+        addFileResult(container, "Scan time", new Date().toLocaleString());
+        addFileResult(container, "Details", details);
+
+        if (status === "FILE MODIFIED") {
+            const updateButton = document.createElement("button");
+            updateButton.type = "button";
+            updateButton.textContent = "Update Baseline";
+
+            updateButton.addEventListener("click", function() {
+                localStorage.setItem(key, JSON.stringify({
+                    hash: hash,
+                    size: file.size,
+                    createdAt: new Date().toISOString()
+                }));
+
+                setMessage(
+                    "fileMessage",
+                    "New baseline saved successfully."
+                );
+
+                updateButton.disabled = true;
+                updateButton.textContent = "Baseline Updated";
+            });
+
+            container.appendChild(updateButton);
+        }
 
         document.getElementById("fileResults").hidden = false;
 
-        setMessage(
-            "fileMessage",
-            "File integrity scan completed successfully."
-        );
-
-        await loadDashboard();
+        setMessage("fileMessage", "File scan completed successfully.");
 
     } catch (error) {
-        setMessage("fileMessage", "Error: " + error.message);
+        console.error("File integrity scan:", error);
+        setMessage("fileMessage", "Scan error: " + error.message);
 
     } finally {
-        button.disabled = false;
-        button.textContent = "Scan Directory";
+        fileButton.disabled = false;
+        fileButton.textContent = "Scan Selected File";
+        resetFileBaseline.disabled = false;
     }
 });
 
+resetFileBaseline.addEventListener("click", function() {
+    const file = fileInput.files[0];
+
+    if (!file) {
+        setMessage("fileMessage", "Select a file before resetting its baseline.");
+        return;
+    }
+
+    localStorage.removeItem(fileBaselineKey(file));
+
+    document.getElementById("fileResults").hidden = true;
+
+    setMessage(
+        "fileMessage",
+        "Baseline reset for " + file.name + ". Scan again to create a new baseline."
+    );
+});
 
 // ========================================
 // LOG MONITOR

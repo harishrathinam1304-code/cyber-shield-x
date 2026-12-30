@@ -177,26 +177,32 @@
 
         <section class="scanner" id="fileMonitor">
             <h2>📁 File Integrity Monitor</h2>
-            <p>
-                Check a directory for new, modified or deleted files.
-                The first scan creates a baseline.
-            </p>
+            <p>Select an individual file to calculate its SHA-256 hash
+               and detect changes against its saved baseline.</p>
 
             <form id="fileForm">
                 <input
-                    type="text"
-                    id="directory"
-                    placeholder="/home/kali/test_files"
+                    type="file"
+                    id="fileInput"
                     required
                 >
 
                 <button type="submit" id="fileButton">
-                    Scan Directory
+                    Scan Selected File
+                </button>
+
+                <button type="button" id="resetFileBaseline">
+                    Reset Baseline
                 </button>
             </form>
 
+            <p class="scan-note">
+                Files are scanned locally in your browser.
+                File contents are not uploaded to the server.
+            </p>
+
             <div id="fileMessage" class="scan-message" aria-live="polite">
-                Enter a directory path to begin.
+                Select a file to begin scanning.
             </div>
 
             <div id="fileResults" class="scan-results" hidden>
